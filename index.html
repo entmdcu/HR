@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ระบบภาระงานอาจารย์</title>
+<style>
+  body{font-family:sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;background:#fff;color:#222}
+  input,button{font:inherit;padding:.6rem;margin:.3rem 0;width:100%;box-sizing:border-box}
+  button{cursor:pointer}
+  li{list-style:none;padding:.6rem;margin:.3rem 0;border-left:8px solid #999;background:#f4f4f4}
+  ul{padding:0}
+  .แดง{border-color:#d33}.เหลือง{border-color:#e6b800}.เขียว{border-color:#3a3}
+  #msg{color:#b00}
+</style>
+</head>
+<body>
+<h2>ระบบภาระงานอาจารย์</h2>
+<p id="msg" role="alert"></p>
+
+<form id="login">
+  <input name="username" placeholder="ชื่อผู้ใช้" autocomplete="username" required>
+  <input name="password" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+  <button>เข้าสู่ระบบ</button>
+</form>
+
+<section id="home" hidden>
+  <p id="who"></p>
+  <ul id="items"></ul>
+  <button id="logout">ออกจากระบบ</button>
+</section>
+
+<script>
+// ใส่ URL ของ Web app (ลงท้ายด้วย /exec) ตรงนี้
+const API = 'PASTE_WEB_APP_URL_HERE';
+const $ = id => document.getElementById(id);
+let token = '';
+
+async function call(data) {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify(data) });
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error);
+  return out;
+}
+
+async function submit(form) {
+  const data = Object.fromEntries(new FormData(form));
+  const button = form.querySelector('button');
+  $('msg').textContent = '';
+  button.disabled = true;
+  try {
+    const out = await call({ action: 'login', ...data });
+    form.reset();
+    token = out.token;
+    show(out);
+  } catch (err) {
+    $('msg').textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function show(out) {
+  $('login').hidden = true;
+  $('home').hidden = false;
+  $('who').textContent = out.user.name + ' (' + out.user.role + ')';
+  $('items').replaceChildren(...out.items.map(i => {
+    const li = document.createElement('li');
+    li.className = i.color;
+    li.textContent = i.code + ' ' + i.title;
+    return li;
+  }));
+}
+
+$('login').onsubmit = e => { e.preventDefault(); submit(e.target); };
+$('logout').onclick = async () => {
+  try { await call({ action: 'logout', token }); } catch (e) {}
+  location.reload();
+};
+</script>
+</body>
+</html>
