@@ -4,79 +4,192 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ระบบภาระงานอาจารย์</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai+Looped:wght@400;600&display=swap" rel="stylesheet">
 <style>
-  body{font-family:sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;background:#fff;color:#222}
-  input,button{font:inherit;padding:.6rem;margin:.3rem 0;width:100%;box-sizing:border-box}
-  button{cursor:pointer}
-  li{list-style:none;padding:.6rem;margin:.3rem 0;border-left:8px solid #999;background:#f4f4f4}
-  ul{padding:0}xf
-  .แดง{border-color:#d33}.เหลือง{border-color:#e6b800}.เขียว{border-color:#3a3}
-  #msg{color:#b00}c
+:root{--ink:#17323a;--teal:#0f5c63;--bg:#eef3f3;--line:#d3dfe0}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 'IBM Plex Sans Thai Looped',sans-serif;background:var(--bg);color:var(--ink)}
+[hidden]{display:none!important}
+header{background:var(--teal);color:#fff;padding:.8rem 1.2rem;display:flex;justify-content:space-between;align-items:center;gap:1rem}
+input,select,button{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);width:100%}
+button{cursor:pointer;width:auto}
+.main{background:var(--teal);color:#fff;border:0;font-weight:600}
+:focus-visible{outline:3px solid #f0a500;outline-offset:1px}
+label{display:block;font-weight:600;margin-top:.7rem}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:1.2rem}
+#login{max-width:360px;margin:8vh auto}
+#app{display:grid;grid-template-columns:290px 1fr;gap:1rem;max-width:1100px;margin:1rem auto;padding:0 1rem}
+nav h3{font-size:.95rem;margin:1rem 0 .3rem}
+nav button{display:block;width:100%;text-align:left;margin:.25rem 0;border-left:7px solid #aaa}
+nav button.on{background:var(--ink);color:#fff}
+.แดง{border-left-color:#d64545!important}.เหลือง{border-left-color:#e8b400!important}.เขียว{border-left-color:#3b9b5a!important}
+.entry{display:flex;justify-content:space-between;gap:1rem;border-top:1px solid var(--line);padding:.7rem 0}
+.entry small{display:block;color:#5b7278}
+#total{font-size:1.3rem;font-weight:600}
+#msg{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.6rem 1rem;border-radius:8px;z-index:2}
+#msg:empty{display:none}
+@media(max-width:720px){#app{grid-template-columns:1fr}nav{max-height:40vh;overflow:auto}}
 </style>
 </head>
 <body>
-<h2>ระบบภาระงานอาจารย์</h2>
-<p id="msg" role="alert"></p>
+<header><strong>ระบบภาระงานอาจารย์</strong><span><span id="who"></span> <button id="logout" hidden>ออกจากระบบ</button></span></header>
+<div id="msg" role="status"></div>
 
-<form id="login">
-  <input name="username" placeholder="ชื่อผู้ใช้" autocomplete="username" required>
-  <input name="password" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
-  <button>เข้าสู่ระบบ</button>
+<form id="login" class="card">
+  <label>ชื่อผู้ใช้<input name="username" autocomplete="username" required></label>
+  <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
+  <p><button class="main" style="width:100%">เข้าสู่ระบบ</button></p>
 </form>
 
-<section id="home" hidden>
-  <p id="who"></p>
-  <ul id="items"></ul>
-  <button id="logout">ออกจากระบบ</button>
-</section>
+<div id="app" hidden>
+  <nav id="nav" aria-label="หัวข้อภาระงาน"></nav>
+  <main class="card">
+    <label>อาจารย์<select id="teacher"></select></label>
+    <h2 id="title">เลือกหัวข้อที่ต้องการ</h2>
+    <p id="method"></p>
+    <form id="add" hidden>
+      <div id="extra"></div>
+      <label><span id="detailLabel">รายละเอียด</span><input name="detail" maxlength="500"></label>
+      <label>จำนวน (ชั่วโมง / เรื่อง / ครั้ง)<input name="qty" type="number" min="0.01" step="any" required></label>
+      <label>ภาระงาน<input name="load" type="number" min="0" step="any" required></label>
+      <label>ลิงก์หลักฐานใน Google Drive (ถ้ามี)<input name="link" type="url" placeholder="https://"></label>
+      <p><button class="main">บันทึกรายการ</button></p>
+    </form>
+    <div id="result" hidden>
+      <div id="list"></div>
+      <p>รวมภาระงาน <span id="total"></span> <button id="copy">คัดลอกยอดรวม</button></p>
+    </div>
+  </main>
+</div>
 
 <script>
-// /execตรงนี้
-const API = 'https://script.google.com/macros/s/AKfycbw1LwHIVgGH__lxwhdA4nMI3v98_8YFxfyEeH4luE2uxuz11J6ZhvjTGBoWABYlyWCUcA/exec';
+// ใส่ URL ของ Web app (ลงท้ายด้วย /exec) ตรงนี้
+const API = 'https://script.google.com/macros/s/AKfycbxdFt10BiLQK7ERthjzngR2ShiTIE3FpEgitgMOya_rAFOqu0HWvBVhliRa06qh9ZMx5w/exec';
 const $ = id => document.getElementById(id);
-let token = '';
+const GROUPS = {1:'งานสอน',2:'วิจัยและบริการผู้ป่วย',3:'พัฒนานิสิต',4:'บริการวิชาการ',5:'บริหาร',6:'ทำนุบำรุงและงานอื่น'};
+let token = '', item = null, timer, seq = 0;
 
+function el(tag, text, cls) {
+  const n = document.createElement(tag);
+  n.textContent = text || '';
+  if (cls) n.className = cls;
+  return n;
+}
+function say(text) {
+  clearTimeout(timer);
+  $('msg').textContent = text;
+  timer = setTimeout(() => $('msg').textContent = '', 4000);
+}
 async function call(data) {
-  const res = await fetch(API, { method: 'POST', body: JSON.stringify(data) });
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ token, ...data }) });
   const out = await res.json();
   if (!out.ok) throw new Error(out.error);
   return out;
 }
+// กันกดซ้ำ และแสดงข้อผิดพลาด
+async function run(button, work) {
+  if (button) button.disabled = true;
+  try { await work(); } catch (e) { say(e.message); }
+  if (button) button.disabled = false;
+}
+const target = () => ({ item: item.code, teacher: $('teacher').value });
 
-async function submit(form) {
-  const data = Object.fromEntries(new FormData(form));
-  const button = form.querySelector('button');
-  $('msg').textContent = '';
-  button.disabled = true;
-  try {
-    const out = await call({ action: 'login', ...data });
-    form.reset();
-    token = out.token;
-    show(out);
-  } catch (err) {
-    $('msg').textContent = err.message;
-  } finally {
-    button.disabled = false;
-  }
+async function load() {
+  if (!item || !$('teacher').value) return;
+  const mine = ++seq;
+  $('result').hidden = true;
+  const { entries } = await call({ action: 'list', ...target() });
+  if (mine !== seq) return;   // ผู้ใช้เปลี่ยนหัวข้อไปแล้ว
+  $('list').replaceChildren(...entries.map(e => {
+    const row = el('div', '', 'entry'), info = el('div', [e.extra, e.detail].filter(Boolean).join(' / '));
+    info.append(el('small', `จำนวน ${e.qty} / ภาระงาน ${e.load} / กรอกโดย ${e.by}`));
+    if (e.link.startsWith('https://')) {
+      const a = el('a', 'เปิดหลักฐาน');
+      a.href = e.link; a.target = '_blank'; a.rel = 'noopener';
+      info.append(a);
+    }
+    row.append(info);
+    if (e.canDelete) {
+      const b = el('button', 'ลบ');
+      b.onclick = () => {
+        if (confirm('ลบรายการนี้?'))
+          run(b, async () => { await call({ action: 'del', id: e.id, ...target() }); say('ลบแล้ว'); await load(); });
+      };
+      row.append(b);
+    }
+    return row;
+  }));
+  if (!entries.length) $('list').append(el('p', 'ยังไม่มีรายการในหัวข้อนี้'));
+  $('total').textContent = Math.round(entries.reduce((s, e) => s + Number(e.load || 0), 0) * 100) / 100;
+  $('result').hidden = false;
+}
+
+function pick(i, button) {
+  item = i;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b === button));
+  $('title').textContent = i.code + ' ' + i.title;
+  $('method').textContent = 'วิธีคิด: ' + i.method + (i.canAdd ? '' : ' (ธุรการเป็นผู้กรอก)');
+  $('add').reset();
+  $('add').hidden = !i.canAdd;
+  $('add').load.readOnly = !!(i.rate || i.form);
+  $('extra').replaceChildren(...(i.form ? i.form.fields : []).map(f => {
+    const label = el('label', f.name);
+    const input = document.createElement(f.options ? 'select' : 'input');
+    if (f.options) input.append(new Option('เลือก', ''), ...f.options.map(o => new Option(o, o)));
+    else input.type = f.type;
+    input.dataset.field = f.name;
+    input.required = true;
+    label.append(input);
+    return label;
+  }));
+  $('detailLabel').textContent = i.form ? 'หมายเหตุ (ถ้ามี)' : 'รายละเอียด';
+  $('add').detail.required = !i.form;
+  run(null, load);
 }
 
 function show(out) {
   $('login').hidden = true;
-  $('home').hidden = false;
-  $('who').textContent = out.user.name + ' (' + out.user.role + ')';
-  $('items').replaceChildren(...out.items.map(i => {
-    const li = document.createElement('li');
-    li.className = i.color;
-    li.textContent = i.code + ' ' + i.title;
-    return li;
-  }));
+  $('app').hidden = $('logout').hidden = false;
+  $('who').textContent = out.user.name;
+  $('teacher').replaceChildren(...out.teachers.map(t => new Option(t.name, t.id)));
+  let group;
+  out.items.forEach(i => {
+    if (i.group !== group) { group = i.group; $('nav').append(el('h3', GROUPS[group] || group)); }
+    const b = el('button', i.code + ' ' + i.title, i.color);
+    b.onclick = () => pick(i, b);
+    $('nav').append(b);
+  });
 }
 
-$('login').onsubmit = e => { e.preventDefault(); submit(e.target); };
-$('logout').onclick = async () => {
-  try { await call({ action: 'logout', token }); } catch (e) {}
-  location.reload();
+$('login').onsubmit = e => {
+  e.preventDefault();
+  run(e.submitter, async () => {
+    const out = await call({ action: 'login', ...Object.fromEntries(new FormData(e.target)) });
+    token = out.token; e.target.reset(); show(out);
+  });
 };
+$('add').onsubmit = e => {
+  e.preventDefault();
+  run(e.submitter, async () => {
+    await call({ action: 'add', ...target(), ...Object.fromEntries(new FormData(e.target)), extra: extras() });
+    e.target.reset(); say('บันทึกแล้ว'); await load();
+  });
+};
+const extras = () => Object.fromEntries(
+  [...$('extra').querySelectorAll('[data-field]')].map(n => [n.dataset.field, n.value]));
+// แสดงภาระงานตัวอย่างระหว่างกรอก (ระบบคำนวณซ้ำตอนบันทึก)
+$('add').oninput = () => {
+  const f = $('add'), form = item.form;
+  let rate = item.rate || (form ? 1 : 0);
+  if (form && form.rateBy) {
+    const options = form.fields.find(x => x.name === form.rateBy).options;
+    rate = form.rates[options.indexOf(extras()[form.rateBy])] || 0;
+  }
+  if (item.rate || form) f.load.value = Math.round(f.qty.value * rate * 100) / 100;
+};
+$('teacher').onchange = () => { $('add').reset(); run(null, load); };
+$('copy').onclick = () => run(null, async () => { await navigator.clipboard.writeText($('total').textContent); say('คัดลอกแล้ว'); });
+$('logout').onclick = async () => { try { await call({ action: 'logout' }); } catch (e) {} location.reload(); };
 </script>
 </body>
 </html>
