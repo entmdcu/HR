@@ -109,6 +109,7 @@ function cell(tr, control, cls) {
 }
 function control(f, value) {
   const c = document.createElement(f.type === 'select' ? 'select' : f.name === 'วันที่สอน' || f.name === 'รายละเอียด' ? 'textarea' : 'input');
+  if (f.type === 'count') { c.type = 'number'; c.min = 0; c.step = 1; }
   if (f.type === 'select') c.append(new Option('เลือก', ''), ...f.options.map(o => new Option(o, o)));
   if (f.type === 'suggest') {
     const list = el('datalist');
@@ -130,23 +131,40 @@ function number(label, value) {
 function addRow(e = { values: {}, qty: '', share: 1, load: '', link: '', canEdit: true }) {
   const tr = el('tr'), form = item.form;
   const editable = item.canAdd && e.canEdit;
-  const fields = form.fields.map(f => [f.name, cell(tr, control(f, e.values[f.name]))]);
+  const fields = form.fields.map(f =>
+    [f.name, cell(tr, control(f, e.values[f.name]), f.type === 'count' ? 'num' : '')]);
   const qty = cell(tr, number('จำนวน', e.qty), 'num');
   const share = cell(tr, number('สัดส่วน', e.share), 'num');
   const load = cell(tr, number('ภาระงาน', e.load), 'num');
   const link = cell(tr, control({ name: 'ลิงก์หลักฐาน' }, e.link));
-  load.readOnly = !!item.rate;
+  load.readOnly = !!(item.rate || form.product);
+  qty.readOnly = !!form.sum;
+  share.parentNode.hidden = !!(form.sum || form.product);
+  qty.parentNode.hidden = !!form.product;
   tr.data = () => ({ id: e.id, qty: qty.value, share: share.value, load: load.value, link: link.value,
     values: Object.fromEntries(fields.map(([n, c]) => [n, c.value])) });
   // แถวใหม่ที่ยังไม่ได้กรอกอะไร จะไม่ถูกบันทึก
   tr.blank = () => !e.id && !qty.value && !link.value && fields.every(([, c]) => !c.value);
-  tr.oninput = () => {
+  tr.oninput = event => {
     dirty = true;
     tr.changed = true;
+    if (form.sum) {
+      const sum = fields.filter((x, i) => form.fields[i].type === 'count')
+        .reduce((s, [, c]) => s + Number(c.value || 0), 0);
+      qty.value = sum || '';
+    }
     let rate = item.rate;
     if (form.rateBy) {
       const f = form.fields.find(x => x.name === form.rateBy);
       rate = form.rates[f.options.indexOf(tr.data().values[f.name])] || 0;
+    }
+    if (form.product) {
+      const at = name => fields.find(x => x[0] === name)[1];
+      const factor = at('สัดส่วนการตรวจ');
+      // เลือกรายการสอบแล้วใส่สัดส่วนให้ (OSCE เปลี่ยนได้ 2-5/60)
+      if (event.target === at('รายการสอบ')) factor.value = (form.factors[at('รายการสอบ').value] || [''])[0];
+      const [a, b] = factor.value.split('/');
+      load.value = round2(at('จำนวนนักเรียนที่สอบ').value * at('จำนวนข้อที่ตรวจ').value * a / (b || 1)) || '';
     }
     if (item.rate) load.value = round2(qty.value * share.value * rate);
   };
@@ -183,7 +201,9 @@ async function load() {
   const { entries } = await call({ action: 'list', ...target() });
   if (mine !== seq) return;   // ผู้ใช้เปลี่ยนหัวข้อไปแล้ว
   const head = el('tr');
-  [...item.form.fields.map(f => f.name), 'จำนวนชั่วโมง / ครั้ง', 'สัดส่วน', 'ภาระงาน', 'ลิงก์หลักฐาน', 'ผู้กรอก']
+  [...item.form.fields.map(f => f.name),
+    ...(item.form.product ? [] : item.form.sum ? ['จำนวนข้อสอบที่ออก'] : ['จำนวนชั่วโมง / ครั้ง', 'สัดส่วน']),
+    'ภาระงาน', 'ลิงก์หลักฐาน', 'ผู้กรอก']
     .forEach(t => head.append(el('th', t)));
   $('head').replaceChildren(head);
   $('rows').replaceChildren();
