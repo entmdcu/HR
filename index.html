@@ -114,47 +114,109 @@ const readFile = f => new Promise((ok, no) => {
 
 function control(f) {
   const attr = {name: 'v:' + f.name, required: !!f.required, placeholder: f.name};
-  if (f.type === 'select') return el('select', attr, el('option', {value: ''}, '- ' + f.name + ' -'),
+  if (f.type === 'select') return el('select', attr, el('option', {value: ''}, '- เลือก -'),
     ...f.options.map(o => el('option', {value: o}, o)));
   const input = el('input', attr);
   if (f.type === 'count') Object.assign(input, {type: 'number', min: 0, step: 1});
   if (f.type !== 'suggest') return input;
-  input.setAttribute('list', 'options');
-  return el('span', {}, input, el('datalist', {id: 'options'}, ...f.options.map(o => el('option', {value: o}))));
+  const id = 'dl-' + f.name;
+  input.setAttribute('list', id);
+  return el('span', {}, input, el('datalist', {id}, ...f.options.map(o => el('option', {value: o}))));
+}
+
+// คำนวณให้ดูก่อนบันทึก (ระบบฝั่ง Apps Script คำนวณซ้ำตอนบันทึก)
+function preview(item, get) {
+  const f = item.form;
+  const n = k => Number(get(k)) || 0;
+  if (f && f.sum) {
+    const q = f.fields.filter(x => x.type === 'count').reduce((a, x) => a + n('v:' + x.name), 0);
+    return q * (f.rates[f.fields[0].options.indexOf(get('v:' + f.rateBy))] || 0);
+  }
+  if (f && f.product) {
+    const [a, b] = get('v:สัดส่วนการตรวจ').split('/');
+    return n('v:จำนวนนักเรียนที่สอบ') * n('v:จำนวนข้อที่ตรวจ') * (Number(a) / Number(b || 1) || 0);
+  }
+  if (f && f.rateBy) {
+    const field = f.fields.find(x => x.name === f.rateBy);
+    return n('qty') * (f.rates[field.options.indexOf(get('v:' + f.rateBy))] || 0);
+  }
+  return item.rate ? n('qty') * item.rate : n('load');
 }
 
 function entryForm(item) {
   if (!D.round.open || !item.write) return el('p', {}, 'หัวข้อนี้ดูได้อย่างเดียว');
   const f0 = item.form, auto = f0 && (f0.sum || f0.product);
   const teacher = D.user.role === 'อาจารย์';
-  const load = item.rate || f0 ? '' : el('input', {name: 'load', type: 'number', step: 'any', min: 0, placeholder: 'ภาระงาน', required: true});
-  const fields = f0 ? f0.fields.map(control) : [el('input', {name: 'detail', placeholder: 'รายละเอียด', required: true, maxLength: 500})];
-  const file = el('input', {type: 'file', accept: '.pdf,.jpg,.jpeg,.png', required: teacher});
-  const save = el('button', {textContent: 'บันทึก'});
-  const form = el('form', {},
-    teacher ? '' : el('select', {name: 'teacher', required: true}, el('option', {value: ''}, '- เลือกอาจารย์ -'),
-      ...D.teachers.map(t => el('option', {value: t.id}, t.name))),
-    el('div', {className: 'grid'}, ...fields,
-      auto ? '' : el('input', {name: 'qty', type: 'number', step: 'any', min: 0.01, placeholder: 'จำนวน (ชม./เรื่อง/ครั้ง)', required: true}),
-      f0 && !auto ? el('input', {name: 'share', type: 'number', step: 'any', min: 0.01, value: 1, title: 'สัดส่วน'}) : '',
-      load),
-    el('label', {}, teacher ? 'แนบหลักฐาน (จำเป็น, ไม่เกิน 5 MB)' : 'หลักฐาน (ถ้ามี)', file), save);
-  form.onsubmit = async ev => {
-    ev.preventDefault();
-    const data = {code: item.code, values: {}};
-    new FormData(form).forEach((v, k) => {
-      if (k.startsWith('v:')) data.values[k.slice(2)] = v; else data[k] = v;
-    });
-    const f = file.files[0];
-    if (f && f.size > 5 * 1048576) { $('msg').textContent = 'ไฟล์เกิน 5 MB'; return; }
+  const who = teacher ? '' : el('select', {required: true}, el('option', {value: ''}, '- เลือกอาจารย์ -'),
+    ...D.teachers.map(t => el('option', {value: t.id}, t.name)));
+  const rows = el('div');
+  const total = el('b', {}, '0');
+  const sum = () => total.textContent = fix([...rows.children].reduce((a, r) => a + r.load(), 0));
+
+  function addRow() {
+    const unit = (f0 && f0.unit) || 'จำนวน (ชม./เรื่อง/ครั้ง)';
+    const file = el('input', {type: 'file', accept: '.pdf,.jpg,.jpeg,.png', required: teacher});
+    const result = el('b', {}, '0');
+    const labeled = (text, input) => el('label', {}, text, input);
+    const row = el('form', {className: 'card ' + item.color},
+      el('div', {className: 'grid'},
+        ...(f0 ? f0.fields.map(f => labeled(f.name, control(f)))
+          : [labeled('รายละเอียด', el('input', {name: 'detail', required: true, maxLength: 500}))]),
+        auto ? '' : labeled(unit, el('input', {name: 'qty', type: 'number', step: 'any', min: 0.01, required: true})),
+        item.rate || f0 ? '' : labeled('ภาระงาน', el('input', {name: 'load', type: 'number', step: 'any', min: 0, required: true})),
+        labeled(teacher ? 'แนบหลักฐาน (จำเป็น)' : 'หลักฐาน (ถ้ามี)', file)),
+      el('span', {}, 'ภาระงาน: ', result, ' ชั่วโมงทำการ '),
+      button('ลบแถว', () => { if (rows.children.length > 1) { row.remove(); sum(); } }));
+    row.load = () => preview(item, k => row.elements[k] ? row.elements[k].value : '');
+    row.oninput = () => { result.textContent = fix(row.load()); sum(); };
+    row.onsubmit = e => e.preventDefault();
+    row.file = file;
+    rows.append(row);
+  }
+
+  const save = button('บันทึกทั้งหมด', async () => {
+    if (who && !who.reportValidity()) return;
+    const list = [...rows.children];
+    if (!list.every(r => r.reportValidity())) return;
+    if (list.some(r => r.file.files[0] && r.file.files[0].size > 5 * 1048576)) {
+      $('msg').textContent = 'มีไฟล์เกิน 5 MB';
+      return;
+    }
     save.disabled = true;
+    let done = 0, latest;
     try {
-      D = await call({action: 'add', ...data, file: f ? await readFile(f) : null});
+      for (const r of list) {
+        const data = {code: item.code, teacher: who ? who.value : '', values: {}};
+        new FormData(r).forEach((v, k) => {
+          if (k.startsWith('v:')) data.values[k.slice(2)] = v; else data[k] = v;
+        });
+        if (item.code === '3.2') data.share = 1;
+        const f = r.file.files[0];
+        latest = await call({action: 'add', share: 1, ...data, file: f ? await readFile(f) : null});
+        r.remove();
+        done++;
+      }
+      D = latest;
       render();
-      $('msg').textContent = 'บันทึกแล้ว';
+      $('msg').textContent = 'บันทึกแล้ว ' + done + ' รายการ';
+    } catch (err) {
+      // แถวที่บันทึกแล้วถูกเอาออก เหลือเฉพาะแถวที่ยังไม่บันทึก
+      if (latest) D = latest;
+      sum();
+      $('msg').textContent = 'บันทึกได้ ' + done + ' รายการ: ' + err.message;
     } finally { save.disabled = false; }
-  };
-  return form;
+  });
+
+  addRow();
+  return el('div', {}, who, rows, button('+ เพิ่มแถว', addRow),
+    el('p', {}, 'รวมที่กำลังกรอก: ', total, ' ชั่วโมงทำการ'), save);
+}
+
+function itemSummary(code) {
+  const list = D.entries.filter(e => e.code === code);
+  const rows = D.teachers.map(t => [t.name, list.filter(e => e.teacher === t.id).reduce((a, e) => a + e.load, 0)])
+    .filter(r => r[1] > 0).map(r => [r[0], fix(r[1])]);
+  return table(['อาจารย์', 'คะแนนรวมข้อนี้'], [...rows, ['รวมทั้งหมด', fix(list.reduce((a, e) => a + e.load, 0))]]);
 }
 
 function topics(filterTeacher) {
@@ -167,6 +229,7 @@ function topics(filterTeacher) {
       onclick: () => { current = i.code; render(); }}))),
     el('section', {},
       card(el('h3', {}, item.code + ' ' + item.title), el('p', {}, 'วิธีคิด: ' + item.how), entryForm(item)),
+      card(el('h3', {}, 'สรุปคะแนนข้อ ' + current), itemSummary(current)),
       card(el('h3', {}, 'รายการที่บันทึกแล้ว'), entryTable(D.entries.filter(e => e.code === current)))));
 }
 
