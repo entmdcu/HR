@@ -6,28 +6,28 @@
 <title>ระบบภาระงานอาจารย์</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root{--pink:#d6588a;--soft:#fdeef4;--line:#f3cddc;--ink:#4a2a38}
+  :root{--main:#e9b949;--soft:#fff6da;--line:#eedfae;--ink:#4d4125}
   *{box-sizing:border-box}
-  body{font-family:Sarabun,sans-serif;margin:0;background:#fff7fa;color:var(--ink)}
-  header{background:linear-gradient(120deg,#e9719f,#f6a9c4);color:#fff;padding:1rem 1.5rem;font-size:1.4rem;font-weight:700}
-  #msg{position:sticky;top:0;text-align:center;color:#b0003a;background:#fff7fa;margin:0;padding:.3rem;z-index:2}
+  body{font-family:Sarabun,sans-serif;margin:0;background:#fffdf6;color:var(--ink)}
+  header{background:linear-gradient(120deg,#f2cc62,#fbe6a2);color:var(--ink);padding:1rem 1.5rem;font-size:1.4rem;font-weight:700}
+  #msg{position:sticky;top:0;text-align:center;color:#b0003a;background:#fffdf6;margin:0;padding:.3rem;z-index:2}
   #app{max-width:1300px;margin:auto;padding:1rem}
-  #login,.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1.2rem;margin-bottom:1rem;box-shadow:0 4px 16px #d6588a14}
+  #login,.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1.2rem;margin-bottom:1rem;box-shadow:0 4px 16px #b8922014}
   #login{max-width:360px;margin:3rem auto}
-  input,select{font:inherit;width:100%;padding:.55rem .7rem;margin:.25rem 0;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit}
-  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:.5rem 1rem;background:var(--pink);color:#fff;margin:.2rem}
+  input,select,textarea{font:inherit;width:100%;padding:.55rem .7rem;margin:.25rem 0;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:.5rem 1rem;background:var(--main);color:var(--ink);margin:.2rem}
   nav button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);margin:.3rem 0}
   nav button.on{background:var(--soft);font-weight:700}
   .layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:1rem;align-items:start}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem}
   .grid .card{margin:0}
-  .big{font-size:2rem;font-weight:700;color:var(--pink)}
-  .bar{height:12px;border-radius:6px;background:var(--pink);min-width:2px}
+  .big{font-size:2rem;font-weight:700;color:#96701a}
+  .bar{height:12px;border-radius:6px;background:var(--main);min-width:2px}
   .wrap{overflow-x:auto}
   table{border-collapse:collapse;width:100%}
   th{background:var(--soft);text-align:left}
   th,td{padding:.55rem;border-bottom:1px solid var(--line)}
-  .แดง{border-left:6px solid #e5707a}.เหลือง{border-left:6px solid #f0c64a}.เขียว{border-left:6px solid #7cc48a}
+  .แดง{border-left:6px solid #e5707a}.เหลือง{border-left:6px solid #d99a00}.เขียว{border-left:6px solid #7cc48a}
   @media(max-width:760px){.layout{grid-template-columns:1fr}}
 </style>
 </head>
@@ -172,6 +172,7 @@ function entryForm(item) {
     row.onsubmit = e => e.preventDefault();
     row.file = file;
     rows.append(row);
+    return row;
   }
 
   const save = button('บันทึกทั้งหมด', async () => {
@@ -208,8 +209,40 @@ function entryForm(item) {
   });
 
   addRow();
-  return el('div', {}, who, rows, button('+ เพิ่มแถว', addRow),
+  let paste = '';
+  if (item.code === '3.2') {
+    const names = el('textarea', {rows: 5, placeholder: 'วางรายชื่อ บรรทัดละ 1 คน'});
+    const year = control({...f0.fields[1], name: 'ชั้นปีของรายชื่อชุดนี้', required: false});
+    const weeks = el('input', {type: 'number', min: 1, step: 'any', placeholder: 'จำนวนสัปดาห์'});
+    paste = card(el('h4', {}, 'เพิ่มรายชื่อทีละหลายคน'), names, year, weeks, button('ใส่รายชื่อลงแถว', () => {
+      const list = names.value.split('\n').map(s => s.trim()).filter(Boolean);
+      if (!list.length) return;
+      // เอาแถวว่างออกก่อน
+      [...rows.children].filter(r => !r.elements['v:' + f0.fields[0].name].value).forEach(r => r.remove());
+      const yearValue = (year.querySelector('input') || year).value;
+      if (!yearValue || !(weeks.value > 0)) {
+        $('msg').textContent = 'กรุณาใส่ชั้นปีและจำนวนสัปดาห์ก่อน';
+        return;
+      }
+      $('msg').textContent = '';
+      for (const name of list) {
+        const r = addRow();
+        r.elements['v:' + f0.fields[0].name].value = name;
+        r.elements['v:' + f0.fields[1].name].value = yearValue;
+        r.elements.qty.value = weeks.value;
+        r.oninput();
+      }
+      names.value = '';
+    }));
+  }
+  return el('div', {}, who, paste, rows, button('+ เพิ่มแถว', addRow),
     el('p', {}, 'รวมที่กำลังกรอก: ', total, ' ชั่วโมงทำการ'), save);
+}
+
+function studentList() {
+  const part = (e, i) => ((e.detail.split(' | ')[i] || '').split(': ').slice(1).join(': '));
+  return table(['ลำดับ', 'ชื่อ-สกุล', 'นสพ.ปีที่/แพทย์ประจำบ้าน', 'สัปดาห์', 'อาจารย์ที่ปรึกษา'],
+    D.entries.filter(e => e.code === '3.2').map((e, n) => [n + 1, part(e, 0), part(e, 1), e.qty, nameOf(e.teacher)]));
 }
 
 function itemSummary(code) {
@@ -230,6 +263,7 @@ function topics(filterTeacher) {
     el('section', {},
       card(el('h3', {}, item.code + ' ' + item.title), el('p', {}, 'วิธีคิด: ' + item.how), entryForm(item)),
       card(el('h3', {}, 'สรุปคะแนนข้อ ' + current), itemSummary(current)),
+      current === '3.2' ? card(el('h3', {}, 'รายชื่อนิสิตที่ปรึกษา'), studentList()) : '',
       card(el('h3', {}, 'รายการที่บันทึกแล้ว'), entryTable(D.entries.filter(e => e.code === current)))));
 }
 
