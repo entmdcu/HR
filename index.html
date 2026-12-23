@@ -4,21 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ระบบภาระงานอาจารย์</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  body{font-family:sans-serif;max-width:960px;margin:1rem auto;padding:0 1rem;background:#fff;color:#222}
-  input,select,button{font:inherit;padding:.5rem;margin:.2rem 0;box-sizing:border-box}
-  form input,form select{display:block;width:100%}
-  button{cursor:pointer}
+  :root{--pink:#d6588a;--soft:#fdeef4;--line:#f3cddc;--ink:#4a2a38}
+  *{box-sizing:border-box}
+  body{font-family:Sarabun,sans-serif;margin:0;background:#fff7fa;color:var(--ink)}
+  header{background:linear-gradient(120deg,#e9719f,#f6a9c4);color:#fff;padding:1rem 1.5rem;font-size:1.4rem;font-weight:700}
+  #msg{position:sticky;top:0;text-align:center;color:#b0003a;background:#fff7fa;margin:0;padding:.3rem;z-index:2}
+  #app{max-width:1300px;margin:auto;padding:1rem}
+  #login,.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1.2rem;margin-bottom:1rem;box-shadow:0 4px 16px #d6588a14}
+  #login{max-width:360px;margin:3rem auto}
+  input,select{font:inherit;width:100%;padding:.55rem .7rem;margin:.25rem 0;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:.5rem 1rem;background:var(--pink);color:#fff;margin:.2rem}
+  nav button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);margin:.3rem 0}
+  nav button.on{background:var(--soft);font-weight:700}
+  .layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:1rem;align-items:start}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem}
+  .grid .card{margin:0}
+  .big{font-size:2rem;font-weight:700;color:var(--pink)}
+  .bar{height:12px;border-radius:6px;background:var(--pink);min-width:2px}
   .wrap{overflow-x:auto}
-  table{border-collapse:collapse;width:100%;margin:.5rem 0}
-  th,td{border:1px solid #ccc;padding:.4rem;text-align:left}
-  th{background:#d9ead3}
-  .แดง{border-left:8px solid #d33}.เหลือง{border-left:8px solid #e6b800}.เขียว{border-left:8px solid #3a3}
-  #msg{position:sticky;top:0;background:#fff;color:#b00}
+  table{border-collapse:collapse;width:100%}
+  th{background:var(--soft);text-align:left}
+  th,td{padding:.55rem;border-bottom:1px solid var(--line)}
+  .แดง{border-left:6px solid #e5707a}.เหลือง{border-left:6px solid #f0c64a}.เขียว{border-left:6px solid #7cc48a}
+  @media(max-width:760px){.layout{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<h2>ระบบภาระงานอาจารย์</h2>
+<header>ระบบภาระงานอาจารย์</header>
 <p id="msg" role="alert"></p>
 <form id="login">
   <input name="username" placeholder="ชื่อผู้ใช้" autocomplete="username" required>
@@ -27,12 +41,12 @@
 </form>
 <main id="app" hidden></main>
 
+<script src="config.js"></script>
 <script>
-// ใส่ URL ของ Web app (ลงท้ายด้วย /exec) ตรงนี้
-const API = 'https://script.google.com/macros/s/AKfycbzKtmAM_jWd7aD-x5RNFURYqytrRgytGTHE-DPxxEakU_Lw-xUmtKBUaaOLM4CmZfYMlQ/exec';
 const CATS = ['การเรียนการสอน','วิจัยและวิชาการ','พัฒนานิสิต','บริการวิชาการ','บริหารและธุรการ','ทำนุบำรุงศิลปวัฒนธรรม'];
 const $ = id => document.getElementById(id);
-let token = '', D, picked = '';
+let token = '', D, picked = '', current = '';
+const card = (...k) => el('div', {className: 'card'}, ...k);
 
 function el(tag, props, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -50,7 +64,9 @@ async function call(data) {
   $('msg').textContent = 'กำลังทำงาน...';
   try {
     const res = await fetch(API, {method: 'POST', body: JSON.stringify({token, ...data})});
-    const out = await res.json();
+    const out = await res.json().catch(() => {
+      throw new Error('เชื่อมต่อ Apps Script ไม่ได้ ตรวจ URL ใน config.js และการ Deploy');
+    });
     if (!out.ok) throw new Error(out.error);
     $('msg').textContent = '';
     return out;
@@ -96,31 +112,39 @@ const readFile = f => new Promise((ok, no) => {
   r.readAsDataURL(f);
 });
 
-function entryForm() {
-  const items = D.items.filter(i => i.write);
-  if (!D.round.open || !items.length) return el('p', {}, 'ไม่มีหัวข้อที่เปิดให้กรอก');
+function control(f) {
+  const attr = {name: 'v:' + f.name, required: !!f.required, placeholder: f.name};
+  if (f.type === 'select') return el('select', attr, el('option', {value: ''}, '- ' + f.name + ' -'),
+    ...f.options.map(o => el('option', {value: o}, o)));
+  const input = el('input', attr);
+  if (f.type === 'count') Object.assign(input, {type: 'number', min: 0, step: 1});
+  if (f.type !== 'suggest') return input;
+  input.setAttribute('list', 'options');
+  return el('span', {}, input, el('datalist', {id: 'options'}, ...f.options.map(o => el('option', {value: o}))));
+}
+
+function entryForm(item) {
+  if (!D.round.open || !item.write) return el('p', {}, 'หัวข้อนี้ดูได้อย่างเดียว');
+  const f0 = item.form, auto = f0 && (f0.sum || f0.product);
   const teacher = D.user.role === 'อาจารย์';
-  const code = el('select', {name: 'code'}, ...items.map(i => el('option', {value: i.code}, i.code + ' ' + i.title)));
-  const how = el('p');
-  const load = el('input', {name: 'load', type: 'number', step: 'any', min: 0, placeholder: 'ภาระงาน'});
+  const load = item.rate || f0 ? '' : el('input', {name: 'load', type: 'number', step: 'any', min: 0, placeholder: 'ภาระงาน', required: true});
+  const fields = f0 ? f0.fields.map(control) : [el('input', {name: 'detail', placeholder: 'รายละเอียด', required: true, maxLength: 500})];
   const file = el('input', {type: 'file', accept: '.pdf,.jpg,.jpeg,.png', required: teacher});
   const save = el('button', {textContent: 'บันทึก'});
-  code.onchange = () => {
-    const i = items.find(x => x.code === code.value);
-    how.className = i.color;
-    how.textContent = ' วิธีคิด: ' + i.how + (i.rate ? ' (ระบบคำนวณให้)' : '');
-    load.hidden = !!i.rate;
-    load.required = !i.rate;
-  };
-  const form = el('form', {}, code, how,
+  const form = el('form', {},
     teacher ? '' : el('select', {name: 'teacher', required: true}, el('option', {value: ''}, '- เลือกอาจารย์ -'),
       ...D.teachers.map(t => el('option', {value: t.id}, t.name))),
-    el('input', {name: 'detail', placeholder: 'รายละเอียด', required: true, maxLength: 500}),
-    el('input', {name: 'qty', type: 'number', step: 'any', min: 0.01, placeholder: 'จำนวน (ชม./เรื่อง/ครั้ง)', required: true}),
-    load, el('label', {}, teacher ? 'แนบหลักฐาน (จำเป็น, ไม่เกิน 5 MB)' : 'หลักฐาน (ถ้ามี)', file), save);
+    el('div', {className: 'grid'}, ...fields,
+      auto ? '' : el('input', {name: 'qty', type: 'number', step: 'any', min: 0.01, placeholder: 'จำนวน (ชม./เรื่อง/ครั้ง)', required: true}),
+      f0 && !auto ? el('input', {name: 'share', type: 'number', step: 'any', min: 0.01, value: 1, title: 'สัดส่วน'}) : '',
+      load),
+    el('label', {}, teacher ? 'แนบหลักฐาน (จำเป็น, ไม่เกิน 5 MB)' : 'หลักฐาน (ถ้ามี)', file), save);
   form.onsubmit = async ev => {
     ev.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
+    const data = {code: item.code, values: {}};
+    new FormData(form).forEach((v, k) => {
+      if (k.startsWith('v:')) data.values[k.slice(2)] = v; else data[k] = v;
+    });
     const f = file.files[0];
     if (f && f.size > 5 * 1048576) { $('msg').textContent = 'ไฟล์เกิน 5 MB'; return; }
     save.disabled = true;
@@ -130,8 +154,20 @@ function entryForm() {
       $('msg').textContent = 'บันทึกแล้ว';
     } finally { save.disabled = false; }
   };
-  code.onchange();
   return form;
+}
+
+function topics(filterTeacher) {
+  const item = D.items.find(i => i.code === current) || D.items[0];
+  if (!item) return card('ยังไม่มีหัวข้อที่รับผิดชอบ');
+  current = item.code;
+  return el('div', {className: 'layout'},
+    el('nav', {className: 'card'}, ...D.items.map(i => el('button', {type: 'button',
+      className: i.color + (i.code === current ? ' on' : ''), textContent: i.code + ' ' + i.title,
+      onclick: () => { current = i.code; render(); }}))),
+    el('section', {},
+      card(el('h3', {}, item.code + ' ' + item.title), el('p', {}, 'วิธีคิด: ' + item.how), entryForm(item)),
+      card(el('h3', {}, 'รายการที่บันทึกแล้ว'), entryTable(D.entries.filter(e => e.code === current)))));
 }
 
 function csv(name, rows) {
@@ -146,22 +182,36 @@ function csv(name, rows) {
 
 function overview() {
   const head = ['อาจารย์', ...CATS, 'รวม', 'ต่อสัปดาห์'];
-  const row = t => { const s = totals(t.id); return [t.name, ...s.sums.map(fix), fix(s.all), fix(s.week)]; };
+  const list = D.teachers.map(t => ({...t, ...totals(t.id)})).sort((a, b) => b.all - a.all);
+  const row = t => [t.name, ...t.sums.map(fix), fix(t.all), fix(t.week)];
+  const total = list.reduce((s, t) => s + t.all, 0);
+  const bar = (v, max) => el('div', {className: 'bar', style: 'width:' + (max ? v / max * 100 : 0) + '%'});
+  const cats = CATS.map((_, i) => list.reduce((s, t) => s + t.sums[i], 0));
+  const kpi = (label, v) => card(label, el('div', {className: 'big'}, v));
   const out = [
-    button('Export สรุป (CSV)', () => csv('summary.csv', [head, ...D.teachers.map(row)])),
-    button('Export รายละเอียด (CSV)', () => csv('detail.csv', [['อาจารย์','ข้อ','รายละเอียด','จำนวน','ภาระงาน','ผู้กรอก'],
-      ...D.entries.map(e => [nameOf(e.teacher), e.code, e.detail, e.qty, e.load, e.by])])),
-    table(head, D.teachers.map(t => [button(t.name, () => { picked = t.id; render(); }), ...row(t).slice(1)]))];
-  if (picked) out.push(el('h3', {}, nameOf(picked)), summary(picked),
-    entryTable(D.entries.filter(e => e.teacher === picked)));
+    el('div', {className: 'grid'}, kpi('อาจารย์ทั้งหมด', list.length),
+      kpi('มีข้อมูลแล้ว', list.filter(t => t.all > 0).length),
+      kpi('ภาระงานรวม', fix(total)),
+      kpi('เฉลี่ยต่อคนต่อสัปดาห์', fix(list.length ? total / list.length / D.round.weeks : 0))),
+    el('p'),
+    card(el('h3', {}, 'ภาระงานแยกตามหมวด'),
+      table(['หมวด', 'ภาระงาน', ''], CATS.map((c, i) => [c, fix(cats[i]), bar(cats[i], Math.max(...cats))]))),
+    card(el('h3', {}, 'สรุปรายอาจารย์'),
+      button('Export สรุป', () => csv('summary.csv', [head, ...list.map(row)])),
+      button('Export รายละเอียด', () => csv('detail.csv', [['อาจารย์','ข้อ','รายละเอียด','จำนวน','ภาระงาน','ผู้กรอก'],
+        ...D.entries.map(e => [nameOf(e.teacher), e.code, e.detail, e.qty, e.load, e.by])])),
+      table(['อาจารย์', 'รวม', 'ต่อสัปดาห์', 'เทียบกัน'], list.map(t => [
+        button(t.name, () => { picked = t.id; render(); }), fix(t.all), fix(t.week), bar(t.all, list[0].all)])))];
+  if (picked) out.push(card(el('h3', {}, nameOf(picked)), summary(picked),
+    entryTable(D.entries.filter(e => e.teacher === picked))));
   return out;
 }
 
 function render() {
   const role = D.user.role;
-  const page = role === 'ธุรการ' ? [el('h3', {}, 'กรอกข้อมูล'), entryForm(), el('h3', {}, 'รายการในหัวข้อที่รับผิดชอบ'), entryTable(D.entries)]
-    : role === 'อาจารย์' ? [el('h3', {}, 'สรุปภาระงานของฉัน'), summary(D.user.id), el('h3', {}, 'รายการ'), entryTable(D.entries), el('h3', {}, 'เพิ่มข้อมูล'), entryForm()]
-    : [el('h3', {}, 'ภาพรวมภาระงาน'), ...overview()];
+  const page = role === 'ธุรการ' ? [topics()]
+    : role === 'อาจารย์' ? [card(el('h3', {}, 'สรุปภาระงานของฉัน'), summary(D.user.id)), topics()]
+    : overview();
   $('app').replaceChildren(
     el('p', {}, D.user.name + ' (' + role + ') · ' + D.round.name + ' '),
     button('รีเฟรช', async () => { D = await call({action: 'me'}); render(); }),
